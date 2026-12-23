@@ -124,6 +124,15 @@ the last integration update. A missing, malformed or negative `Age` header
 makes the sensor unavailable; a real `Age: 0` is valid. The sensor reads
 response metadata independently of the forecast measurements.
 
+When investigating an unavailable Cache age sensor, enable debug logging for
+`custom_components.buienalarm.api` and `custom_components.buienalarm.coordinator`.
+Compare `Cache Age: status=valid|missing|invalid` and `seconds` with the
+coordinator's `cache_age` for the same entry over consecutive fetches.
+An HTTP success with missing or invalid Age metadata does not make the rain
+forecast unavailable. A failed coordinator update does make its entities
+unavailable until a successful update. Share only the relevant sanitized
+status and age lines, not full debug logs or location details.
+
 ### Example apexcharts-card
 
 <img src="https://github.com/HiDiHo01/Buienalarm/blob/main/images/buienalarm%20card.png">

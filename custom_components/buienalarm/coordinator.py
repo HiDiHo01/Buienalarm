@@ -82,6 +82,11 @@ class BuienalarmDataUpdateCoordinator(DataUpdateCoordinator[dict[str, object]]):
             async with asyncio.timeout(_API_TIMEOUT):
                 data = await self.api.async_get_data()
                 self.api_last_updated = datetime.now(timezone.utc)
+                _LOGGER.debug(
+                    "[COORD] Entry %s refreshed: cache_age=%s",
+                    self.config_entry.entry_id,
+                    data.get("cache_age"),
+                )
                 return data
         except Exception as err:
             _LOGGER.error("[COORD] Error updating Buienalarm data: %s", err)
