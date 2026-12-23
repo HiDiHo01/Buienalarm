@@ -10,7 +10,6 @@ filtering on the `[API]` tag.
 import asyncio
 from collections.abc import Mapping
 from datetime import datetime, timezone
-import json
 import logging
 import random
 import socket
@@ -49,29 +48,6 @@ _USER_AGENT_LIST: Final[list[str]] = [
 def _get_random_user_agent() -> str:
     """Return a random user agent from the list."""
     return random.choice(_USER_AGENT_LIST)
-
-
-# -----------------------------------------------------------------------------
-#  JSON pretty print helper
-# -----------------------------------------------------------------------------
-_DEF_DUMP_OPTS: dict[str, object] = {
-    "ensure_ascii": False,
-    "allow_nan": False,
-    "indent": 2,
-    "sort_keys": True,
-}
-
-
-def _dump_json(data: object) -> str:
-    """Safely serialize data to a JSON-formatted string.
-
-    Falls back to `repr(data)` if serialization fails.
-    """
-    try:
-        return json.dumps(data, **_DEF_DUMP_OPTS)
-    except (TypeError, ValueError) as err:
-        _LOGGER.debug("Failed to serialize JSON: %s", err)
-        return repr(data)
 
 
 def _validate_nowcast_payload(data: object) -> None:
@@ -237,7 +213,7 @@ class BuienalarmApiClient:
         self,
         timeout: ClientTimeout | None = None,
     ) -> dict[str, object]:
-        """Download raw JSON from Buienalarm endpoint with full debug tracing."""
+        """Get a forecast and its response-specific cache metadata."""
         timeout = timeout or self._timeout
         _LOGGER.debug(
             "[API%s] → GET timeseries (timeout=%ss)", self._sfx, timeout.total
@@ -284,33 +260,10 @@ class BuienalarmApiClient:
                     resp_headers = (
                         resp.headers if isinstance(resp.headers, Mapping) else {}
                     )
-                    _LOGGER.debug(
-                        "[API%s]   Response headers: %s",
-                        self._sfx,
-                        dict(resp_headers) if resp_headers else str(resp.headers),
-                    )
-                    _LOGGER.debug(
-                        "[API%s]   Response content type: %s",
-                        self._sfx,
-                        resp_headers.get("Content-Type", "unknown"),
-                    )
-                    _LOGGER.debug(
-                        "[API%s]   Response content length: %s",
-                        self._sfx,
-                        resp_headers.get("Content-Length", "?"),
-                    )
-
-                    # Parse JSON response
-                    try:
-                        data = await resp.json(content_type=None)
-                    except TypeError:
-                        data = await resp.json()
-
-                    _validate_nowcast_payload(data)
-
-                    # Missing or malformed cache metadata must not imply freshness.
+                    # Diagnose cache metadata without exposing raw header values.
                     raw_age = resp_headers.get("Age")
                     age_header: int | None = None
+                    age_status = "invalid" if "Age" in resp_headers else "missing"
                     if isinstance(raw_age, str):
                         normalized_age = raw_age.strip()
                         if normalized_age.isascii() and normalized_age.isdecimal():
@@ -321,10 +274,24 @@ class BuienalarmApiClient:
                                     "[API%s] Cache Age header exceeds integer limits",
                                     self._sfx,
                                 )
-
+                    if age_header is not None:
+                        age_status = "valid"
                     _LOGGER.debug(
-                        "[API%s]   Cache Age header: %s", self._sfx, age_header
+                        "[API%s] Cache Age: status=%s seconds=%s",
+                        self._sfx,
+                        age_status,
+                        age_header,
                     )
+
+                    # Parse JSON response. A valid Age does not make an invalid
+                    # forecast response a successful coordinator update.
+                    try:
+                        data = await resp.json(content_type=None)
+                    except TypeError:
+                        data = await resp.json()
+
+                    _validate_nowcast_payload(data)
+
                     _LOGGER.debug(
                         "[API%s]   Status OK (200), processing response", self._sfx
                     )
@@ -333,14 +300,6 @@ class BuienalarmApiClient:
                         self._sfx,
                         len(data) if isinstance(data, dict) else -1,
                     )
-
-                    # Performance optimization: Avoid expensive JSON formatting and string
-                    # allocations on every request when debug logging is disabled.
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        pretty = _dump_json(data).replace("\n", "\n    ")
-                        _LOGGER.debug(
-                            "[API%s]   Full JSON dump:\n    %s", self._sfx, pretty
-                        )
 
                     _LOGGER.info(
                         "[API%s]   Successfully fetched data from Buienalarm", self._sfx

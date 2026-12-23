@@ -207,7 +207,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: BuienalarmConfigEntry) -
     )
 
     # Initialize API client
-    api = BuienalarmApiClient(latitude, longitude, session, hass)
+    api = BuienalarmApiClient(
+        latitude, longitude, session, hass, entry_id=entry.entry_id
+    )
     _LOGGER.debug("[INIT_SETUP_ENTRY] BuienalarmApiClient created: %s", api)
 
     # Prepare device info
